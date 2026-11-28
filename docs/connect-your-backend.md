@@ -100,6 +100,10 @@ import { z } from 'zod';
 import { ApiError, isTransient, toApiError } from '@/shared/http/apiError';
 import type { AuthAdapter } from '@/shared/session/authService';
 import {
+  getSessionGeneration,
+  runSessionStorageTask,
+} from '@/shared/session/session';
+import {
   createMemoryTokenStore,
   createSecureTokenStore,
 } from '@/shared/session/tokenStore';
@@ -175,7 +179,7 @@ export const myBackendAuthAdapter: AuthAdapter = {
       ).data
     );
     signIns += 1;
-    await refreshTokens.set(tokens.refresh_token);
+    await runSessionStorageTask(() => refreshTokens.set(tokens.refresh_token));
     return { token: tokens.access_token, user };
   },
 
@@ -203,8 +207,17 @@ export const myBackendAuthAdapter: AuthAdapter = {
   // Throwing a transient error (network, timeout, server, canceled, 408, or
   // 429) keeps the session; any other error signs the user out.
   refresh: async ({ public: http }) => {
+    const generation = getSessionGeneration();
+    const signInsAtStart = signIns;
     const signOutsAtStart = signOuts;
-    const refreshToken = await refreshTokens.get().catch(storageFailed);
+    const ownsSession = () =>
+      generation === getSessionGeneration() &&
+      signIns === signInsAtStart &&
+      signOuts === signOutsAtStart;
+    const refreshToken = await runSessionStorageTask(() =>
+      refreshTokens.get()
+    ).catch(storageFailed);
+    if (!ownsSession()) return null;
     if (!refreshToken) return null;
     try {
       const tokens = unwrap(
@@ -216,28 +229,28 @@ export const myBackendAuthAdapter: AuthAdapter = {
         ).data
       );
       const next = tokens.refresh_token ?? refreshToken;
-      // Signed out (or in again) while this ran: the new tokens belong to
-      // no session. Revoke the refresh token instead of keeping it.
-      if ((await refreshTokens.get().catch(storageFailed)) !== refreshToken) {
-        await http
-          .post('/sessions/revoke', { refresh_token: next })
-          .catch(() => undefined);
-        return null;
-      }
-      // Rotation: keep the new refresh token; the old one no longer works.
-      // If it can't be stored, still use the new access token: the user
-      // signs in again when it expires, not now.
-      if (next !== refreshToken) {
-        await refreshTokens.set(next).catch(() => undefined);
-      }
-      // A sign-out ran while it was stored: revoke and drop it.
-      if (signOuts !== signOutsAtStart) {
-        await http
-          .post('/sessions/revoke', { refresh_token: next })
-          .catch(() => undefined);
-        if ((await refreshTokens.get()) === next) {
-          await refreshTokens.clear();
+      // Share the session core's write queue: even a Keychain write already
+      // in progress must finish before cleanup or a new login writes.
+      const kept = await runSessionStorageTask(async () => {
+        if (!ownsSession()) return false;
+        const current = await refreshTokens.get().catch(storageFailed);
+        if (!ownsSession() || current !== refreshToken) return false;
+        // If storage fails, still use the access token for this request.
+        if (next !== refreshToken) {
+          await refreshTokens.set(next).catch(() => undefined);
         }
+        return true;
+      });
+      if (!kept || !ownsSession()) {
+        await http
+          .post('/sessions/revoke', { refresh_token: next })
+          .catch(() => undefined);
+        await runSessionStorageTask(async () => {
+          const current = await refreshTokens.get();
+          if (signIns === signInsAtStart && current === next) {
+            await refreshTokens.clear();
+          }
+        });
         return null;
       }
       return tokens.access_token;
@@ -248,9 +261,12 @@ export const myBackendAuthAdapter: AuthAdapter = {
       if (isTransient(apiError)) throw apiError;
       // Anything else signs the user out next: drop the refresh token, if it
       // is still this one (not a newer sign-in's).
-      if ((await refreshTokens.get().catch(() => null)) === refreshToken) {
-        await refreshTokens.clear();
-      }
+      await runSessionStorageTask(async () => {
+        const current = await refreshTokens.get().catch(() => null);
+        if (signIns === signInsAtStart && current === refreshToken) {
+          await refreshTokens.clear();
+        }
+      });
       return null;
     }
   },
@@ -262,29 +278,28 @@ export const myBackendAuthAdapter: AuthAdapter = {
     signOuts += 1;
     const signInsAtStart = signIns;
     // Unreadable (a locked Keychain): nothing to revoke, but still clear below.
-    const refreshToken = await refreshTokens.get().catch(() => null);
+    const refreshToken = await runSessionStorageTask(() =>
+      refreshTokens.get()
+    ).catch(() => null);
     try {
       if (refreshToken) {
         await http.post('/sessions/revoke', { refresh_token: refreshToken });
       }
     } finally {
-      // Unless someone signed in meanwhile: the stored refresh token is then
-      // the new session's. Checked again after every wait.
-      const signedInAgain = () => signIns !== signInsAtStart;
-      if (!signedInAgain()) {
-        // A refresh that finished meanwhile rotated the token: revoke that
-        // one too.
+      // Read and clear in the same queue as login and rotation. Network
+      // calls stay outside it, so unrelated session writes can proceed.
+      const current = await runSessionStorageTask(async () => {
+        if (signIns !== signInsAtStart) return null;
         const current = await refreshTokens.get().catch(() => null);
-        if (current && current !== refreshToken && !signedInAgain()) {
-          await http
-            .post('/sessions/revoke', { refresh_token: current })
-            .catch(() => undefined);
-        }
-        if (!signedInAgain()) await refreshTokens.clear();
+        if (signIns !== signInsAtStart) return null;
+        await refreshTokens.clear();
+        return current;
+      });
+      if (current && current !== refreshToken) {
+        await http
+          .post('/sessions/revoke', { refresh_token: current })
+          .catch(() => undefined);
       }
-      // Again after clearing: a refresh that started while this ran sees it
-      // and drops the token it stores.
-      signOuts += 1;
     }
   },
 };
@@ -389,10 +404,13 @@ it sends the stored token, and there is none until `login` returns.
   token first, as the example does.
 - **Sign-out during a refresh.** The service discards an access token from a
   refresh that finishes after the user signed out (or in again), but it
-  can't see the refresh token your adapter stores. Before storing a rotated
-  one, check that the stored refresh token is still the one this refresh
-  used; if not, the session it belonged to is over, so revoke the new one,
-  as the example does.
+  can't see the refresh token your adapter stores. Use
+  `runSessionStorageTask` for refresh-token writes and deletions in login,
+  refresh, and logout, as the example does. Check session ownership and the
+  current token inside that task before writing. This also orders a write
+  already in progress before session cleanup and a later login, so it cannot
+  overwrite the next session's token. Check ownership again after the write
+  and revoke an orphaned token. Keep network calls outside the queue.
 - **Revocation.** Revoke and delete it in `logout`. Revoke with the refresh
   token through the `public` client, as the example does: the access token
   has often expired by the time the user signs out, and the refresh token

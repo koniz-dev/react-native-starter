@@ -217,6 +217,81 @@ const signIn = () =>
   authService.login({ username: 'ada@example.com', password: 'secret' });
 
 describe('the documented AuthAdapter against a backend of another shape', () => {
+  it('serializes a pending logout deletion before the next login writes', async () => {
+    await signIn();
+    const deleteItem = jest.mocked(SecureStore.deleteItemAsync);
+    const real = deleteItem.getMockImplementation()!;
+    let releaseClear: (() => void) | undefined;
+    deleteItem.mockImplementation((async (key: string) => {
+      if (key === REFRESH_KEY) {
+        await new Promise<void>(resolve => (releaseClear = resolve));
+      }
+      return real(key);
+    }) as never);
+
+    const loggingOut = authService.logout();
+    for (let i = 0; i < 100 && !releaseClear; i++) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    expect(releaseClear).toBeDefined();
+    const expiring = defaultUnauthorizedHandler();
+    const signingIn = signIn();
+    for (let i = 0; i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    releaseClear!();
+    await Promise.all([loggingOut, expiring, signingIn]);
+
+    expect(secureStore.get(STORAGE_KEYS.AUTH_TOKEN)).toBe('access-2');
+    expect(secureStore.get(REFRESH_KEY)).toBe('refresh-2');
+    expect(backend.state.validRefresh).toEqual(new Set(['refresh-2']));
+  });
+
+  it.each(['expiry', 'logout'] as const)(
+    'keeps the next session when a rotation write overlaps %s and sign-in',
+    async ending => {
+      await signIn();
+      backend.state.validAccess.clear();
+      const setItem = jest.mocked(SecureStore.setItemAsync);
+      const real = setItem.getMockImplementation()!;
+      let releaseWrite: (() => void) | undefined;
+      setItem.mockImplementation((async (key: string, value: string) => {
+        if (key === REFRESH_KEY && value === 'refresh-2') {
+          await new Promise<void>(resolve => (releaseWrite = resolve));
+        }
+        return real(key, value);
+      }) as never);
+
+      const profile = authService.fetchProfile().catch((e: unknown) => e);
+      for (let i = 0; i < 100 && !releaseWrite; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      expect(releaseWrite).toBeDefined();
+      const ended =
+        ending === 'expiry'
+          ? defaultUnauthorizedHandler()
+          : authService.logout();
+      const nextLogin = ended.then(signIn);
+      // Let the new login reach its write if cleanup doesn't wait for the
+      // older rotation; that is the ordering that used to lose its token.
+      for (let i = 0; i < 20; i++) {
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      releaseWrite!();
+      await Promise.all([profile, nextLogin]);
+
+      expect(secureStore.get(STORAGE_KEYS.AUTH_TOKEN)).toBe('access-3');
+      expect(secureStore.get(REFRESH_KEY)).toBe('refresh-3');
+      backend.state.validAccess.clear();
+      await expect(authService.fetchProfile()).resolves.toMatchObject({
+        email: 'ada@example.com',
+      });
+      expect(
+        backend.requests.filter(r => r.url === '/sessions/refresh').at(-1)
+      ).toMatchObject({ body: { refresh_token: 'refresh-3' } });
+    }
+  );
+
   it('signs in with a tokens-only response, loading the user from /me', async () => {
     await expect(signIn()).resolves.toEqual({
       token: 'access-1',
@@ -416,16 +491,19 @@ describe('the documented AuthAdapter against a backend of another shape', () => 
       await new Promise(resolve => setTimeout(resolve, 0));
     }
     // ...and meanwhile the session expires and the user signs in again.
-    await defaultUnauthorizedHandler();
-    await signIn();
+    const expiring = defaultUnauthorizedHandler();
+    const signingIn = signIn();
+    for (let i = 0; i < 20; i++) {
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
     releaseRead!();
-    await loggingOut;
+    await Promise.all([loggingOut, expiring, signingIn]);
 
     expect(secureStore.get(REFRESH_KEY)).toBe('refresh-2');
     expect(backend.state.validRefresh).toEqual(new Set(['refresh-2']));
   });
 
-  it('keeps no refresh token when a refresh stores its rotated token after logout cleared', async () => {
+  it('finishes a pending rotation write before logout clears the refresh token', async () => {
     await signIn();
     backend.state.validAccess.clear();
     const setItem = jest.mocked(SecureStore.setItemAsync);
@@ -443,10 +521,10 @@ describe('the documented AuthAdapter against a backend of another shape', () => 
     for (let i = 0; i < 20 && !releaseWrite; i++) {
       await new Promise(resolve => setTimeout(resolve, 0));
     }
-    // ...and meanwhile the user signs out completely.
-    await authService.logout();
+    // ...and meanwhile the user signs out. Cleanup waits for the write.
+    const loggingOut = authService.logout();
     releaseWrite!();
-    await profile;
+    await Promise.all([profile, loggingOut]);
 
     expect(secureStore.get(REFRESH_KEY)).toBeUndefined();
     expect(backend.state.validRefresh.size).toBe(0);
