@@ -86,14 +86,19 @@ const isHttpUrl = (value: string): boolean => {
   if (!plainUrl.test(value)) return false;
 
   // Only the authority contains a port: passwords, IPv6 addresses, and
-  // paths may also contain colons. Keep config parsing independent of
-  // runtime initialization (including Expo's URL polyfill).
+  // paths may also contain colons. Reject an explicitly empty port even
+  // though URL would normalize it away.
   const authority = value.slice(value.indexOf('://') + 3).split(/[/?#]/, 1)[0]!;
   const hostAndPort = authority.slice(authority.lastIndexOf('@') + 1);
   const match = /^(?:\[[^\]]+\]|[^:[\]]+)(?::(\d+))?$/.exec(hostAndPort);
-  return (
-    match !== null && (match[1] === undefined || Number(match[1]) <= 65535)
-  );
+  if (!match) return false;
+  try {
+    // Use the same URL runtime as the HTTP origin check (Expo on native,
+    // the browser on web), including IPv4, IPv6, and IDN validation.
+    return new URL(value).hostname.length > 0;
+  } catch {
+    return false;
+  }
 };
 
 const urlField = optionalString.refine(

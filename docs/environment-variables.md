@@ -48,6 +48,9 @@ Validation rules:
 - An explicit port must contain decimal digits only and be from 0 to 65535;
   an empty port is rejected. IPv6 hosts use brackets, for example
   `https://[2001:db8::1]:8443`. These rules also apply to trusted origins.
+- Hostnames must also pass the URL runtime used by the HTTP client: invalid
+  IPv4 or IPv6 addresses and malformed percent escapes are rejected at
+  startup. Unicode IDN hostnames and their punycode spelling are supported.
 - Every value is trimmed, and an empty value (`KEY=`) counts as unset.
 - Outside `development`, `http://` URLs and trusted origins are rejected.
   This includes `npx expo export`: an export is not a development build, so

@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { URL as ExpoURL } from 'whatwg-url-minimum';
 import type * as EnvModule from '@/shared/config/env';
 import {
   DEFAULT_API_TIMEOUT_MS,
@@ -23,6 +24,45 @@ function issuesOf(raw: RawEnv, isDevBuild = false) {
 }
 
 describe('parseEnv', () => {
+  it.each([
+    ['web', globalThis.URL],
+    ['Expo native', ExpoURL],
+  ] as const)(
+    'validates hostnames with the %s URL runtime',
+    (_, implementation) => {
+      const original = globalThis.URL;
+      Object.assign(globalThis, { URL: implementation });
+      try {
+        for (const variable of [
+          'EXPO_PUBLIC_API_URL',
+          'EXPO_PUBLIC_AUTH_API_URL',
+          'EXPO_PUBLIC_API_TRUSTED_ORIGINS',
+        ]) {
+          for (const url of [
+            'https://192.168.1.999',
+            'https://[not-ipv6]',
+            'https://api%zz.example',
+            'https://api%2f.example',
+          ]) {
+            expect(issuesOf({ ...valid, [variable]: url })).toEqual([
+              expect.objectContaining({ variable }),
+            ]);
+          }
+          for (const url of [
+            'https://192.168.1.100:8443/v1',
+            'https://[2001:db8::1]:00443/v1',
+            'https://bücher.example',
+            'https://xn--bcher-kva.example',
+          ]) {
+            expect(issuesOf({ ...valid, [variable]: url })).toEqual([]);
+          }
+        }
+      } finally {
+        Object.assign(globalThis, { URL: original });
+      }
+    }
+  );
+
   it('accepts a complete production configuration', () => {
     expect(parseEnv(valid, false)).toEqual({
       success: true,
