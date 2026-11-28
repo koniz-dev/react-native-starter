@@ -28,6 +28,7 @@ import { logger } from '@/shared/lib/logger';
 import { sanitizeUrl } from '@/shared/lib/sanitizeUrl';
 import { toApiError, type ApiErrorCode } from './apiError';
 import {
+  getRefreshAttempt,
   getSessionGeneration,
   getSessionToken,
   getUnauthorizedHandler,
@@ -133,6 +134,8 @@ type RetriableConfig = InternalAxiosRequestConfig & {
   _retryToken?: string;
   /** The token the refresh returned for this request's retry. */
   _refreshedToken?: string;
+  /** The refresh attempt that returned the retry token. */
+  _refreshAttempt?: number;
   /** Set after one retry, so a second 401 is not retried. */
   _retried?: boolean;
   /** The session generation when the request was first sent. */
@@ -285,6 +288,15 @@ export function createHttpClient(options: HttpClientOptions): AxiosInstance {
       });
       return fail(error, config);
     }
+    // A retry may use a token that could not be persisted. Its 401 can end
+    // the session only until a newer refresh starts, not for every later
+    // token in this session.
+    if (
+      sentToken === config._refreshedToken &&
+      config._refreshAttempt !== getRefreshAttempt()
+    ) {
+      return fail(error, config);
+    }
     const currentSession =
       current === sentToken || sentToken === config._refreshedToken;
     if (!currentSession) {
@@ -298,7 +310,11 @@ export function createHttpClient(options: HttpClientOptions): AxiosInstance {
     if (!config._retried) {
       let newToken: string | null;
       try {
-        newToken = await refreshAccessToken();
+        const refreshing = refreshAccessToken();
+        // Capture synchronously: joining the in-flight refresh shares its
+        // attempt, while a later refresh must supersede this retry.
+        config._refreshAttempt = getRefreshAttempt();
+        newToken = await refreshing;
       } catch (refreshError) {
         // Offline, timed out, or the server failed: the session may still be
         // valid, so keep it and report this request as failed.

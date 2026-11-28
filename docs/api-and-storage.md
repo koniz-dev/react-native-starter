@@ -176,6 +176,10 @@ When a request that carried the stored token gets a 401:
    listens, so the route guards send the user to Home, signed out.
 4. The request still rejects with an `ApiError` with `code: 'unauthorized'`.
 
+A retry's late 401 never ends a session after a newer refresh attempt has
+started. It fails without another retry, keeping the token and profile even
+if saving a refreshed token to the Keychain failed.
+
 A 401 on the auth backend's `public` client (a wrong password), on a request
 sent without the stored token, or on a request to an untrusted origin does
 not touch the session.

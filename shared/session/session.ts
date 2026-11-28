@@ -169,6 +169,13 @@ export function getUnauthorizedHandler(): UnauthorizedHandler {
 export type RefreshTokenHandler = () => Promise<string | null>;
 
 let refreshTokenHandler: RefreshTokenHandler | null = null;
+let refreshAttempt = 0;
+
+/** Identifies the latest refresh attempt, including one still writing its token. */
+export function getRefreshAttempt(): number {
+  return refreshAttempt;
+}
+
 /** The refresh in flight, and the session generation it was started in. */
 let refreshInFlight: {
   generation: number;
@@ -196,6 +203,7 @@ export async function refreshAccessToken(): Promise<string | null> {
   // sign-out (or a new sign-in) resolves null and must not speak for it.
   let inFlight = refreshInFlight;
   if (inFlight?.generation !== generation) {
+    refreshAttempt += 1;
     const store = getTokenStore();
     const started = {
       generation,

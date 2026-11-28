@@ -473,6 +473,144 @@ describe('token safety', () => {
     expect(seen).toEqual(['Bearer t1', 'Bearer t2']);
   });
 
+  it.each([
+    [false, false],
+    [true, false],
+    [false, true],
+    [true, true],
+  ])(
+    'keeps a newer refresh after a late retry 401 (write failures: first %s, second %s)',
+    async (firstWriteFails, secondWriteFails) => {
+      await signIn('t1');
+      const store = getTokenStore();
+      setTokenStore({
+        ...store,
+        set: async token => {
+          if (
+            (token === 't2' && firstWriteFails) ||
+            (token === 't3' && secondWriteFails)
+          ) {
+            throw new Error('Keychain unavailable');
+          }
+          await store.set(token);
+        },
+      });
+      const refresh = jest
+        .fn()
+        .mockResolvedValueOnce('t2')
+        .mockResolvedValueOnce('t3');
+      setRefreshTokenHandler(refresh);
+      const retried = deferred<void>();
+      const finish = deferred<void>();
+      const seen: string[] = [];
+      const client = authenticatedClient(async config => {
+        const token = String(config.headers.Authorization);
+        seen.push(`${config.url}: ${token}`);
+        if (config.url === '/a') {
+          if (token === 'Bearer t2') {
+            retried.resolve();
+            await finish.promise;
+          }
+          throw httpError(config, 401);
+        }
+        if (token !== 'Bearer t3') throw httpError(config, 401);
+        return response(config, 200);
+      });
+
+      const older = client.get('/a').catch((error: unknown) => error);
+      await retried.promise;
+      await expect(client.get('/b')).resolves.toMatchObject({ status: 200 });
+      const current = await store.get();
+      expect(current).toBe(
+        secondWriteFails ? (firstWriteFails ? 't1' : 't2') : 't3'
+      );
+      finish.resolve();
+
+      await expect(older).resolves.toMatchObject({ code: 'unauthorized' });
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(seen).toEqual([
+        '/a: Bearer t1',
+        '/a: Bearer t2',
+        `/b: Bearer ${firstWriteFails ? 't1' : 't2'}`,
+        '/b: Bearer t3',
+      ]);
+      expect(expired).not.toHaveBeenCalled();
+      expect(await store.get()).toBe(current);
+      expect(await getItem(STORAGE_KEYS.USER_DATA)).not.toBeNull();
+    }
+  );
+
+  it('keeps the session when an older retry fails during a newer refresh', async () => {
+    await signIn('t1');
+    const retried = deferred<void>();
+    const finishRetry = deferred<void>();
+    const refreshing = deferred<void>();
+    const finishRefresh = deferred<string>();
+    const refresh = jest
+      .fn()
+      .mockResolvedValueOnce('t2')
+      .mockImplementationOnce(() => {
+        refreshing.resolve();
+        return finishRefresh.promise;
+      });
+    setRefreshTokenHandler(refresh);
+    const client = authenticatedClient(async config => {
+      if (config.url === '/a') {
+        if (config.headers.Authorization === 'Bearer t2') {
+          retried.resolve();
+          await finishRetry.promise;
+        }
+        throw httpError(config, 401);
+      }
+      if (config.headers.Authorization !== 'Bearer t3') {
+        throw httpError(config, 401);
+      }
+      return response(config, 200);
+    });
+
+    const older = client.get('/a').catch((error: unknown) => error);
+    await retried.promise;
+    const newer = client.get('/b');
+    await refreshing.promise;
+    finishRetry.resolve();
+    await expect(older).resolves.toMatchObject({ code: 'unauthorized' });
+    expect(expired).not.toHaveBeenCalled();
+    expect(await getTokenStore().get()).toBe('t2');
+
+    finishRefresh.resolve('t3');
+    await expect(newer).resolves.toMatchObject({ status: 200 });
+    expect(refresh).toHaveBeenCalledTimes(2);
+    expect(await getTokenStore().get()).toBe('t3');
+    expect(expired).not.toHaveBeenCalled();
+  });
+
+  it.each([false, true])(
+    'expires the latest rejected refresh without another attempt (write fails: %s)',
+    async writeFails => {
+      await signIn('t1');
+      if (writeFails) {
+        jest
+          .spyOn(getTokenStore(), 'set')
+          .mockRejectedValue(new Error('locked'));
+      }
+      const refresh = jest.fn(async () => 't2');
+      setRefreshTokenHandler(refresh);
+      const sent = jest.fn();
+      const client = authenticatedClient(async config => {
+        sent(config.headers.Authorization);
+        throw httpError(config, 401);
+      });
+
+      await expect(client.get('/me')).rejects.toMatchObject({
+        code: 'unauthorized',
+      });
+      expect(sent.mock.calls).toEqual([['Bearer t1'], ['Bearer t2']]);
+      expect(refresh).toHaveBeenCalledTimes(1);
+      expect(expired).toHaveBeenCalledTimes(1);
+      expect(await getTokenStore().get()).toBeNull();
+    }
+  );
+
   it('does not store a refreshed token after the user signed out', async () => {
     await signIn('t1');
     const finishRefresh = deferred<string>();
