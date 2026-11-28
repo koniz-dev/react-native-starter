@@ -194,6 +194,10 @@ fails, and `API <method> <path> got a 401 after a redirect that drops the token`
 as a warning. Either way, authenticated endpoints should not redirect:
 request the final URL (for example with its trailing slash).
 
+On iOS, path comparison keeps segment boundaries: `/items/a%2Fb` and
+`/items/a/b` identify different paths, while `%2f` and `%2F` within the same
+segment are equivalent spellings.
+
 A refresh or a profile load (`fetchProfile`) that finishes after the user
 signed out is discarded. Authenticated requests check the session after
 reading the token, including on the first attempt: if the session changed,

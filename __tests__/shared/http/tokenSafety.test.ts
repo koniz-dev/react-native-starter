@@ -218,6 +218,8 @@ describe('token safety', () => {
     ['/a/./b', '/a/./b'],
     ['/files/a\\b', '/files/a%5Cb'],
     ['/emoji/😀', '/emoji/%F0%9F%98%80'],
+    ['/items/a%2fb', '/items/a%2Fb'],
+    ['/items/a%2Fb/c', '/items/a%2fb/c'],
   ])(
     'on iOS, still refreshes a 401 at %s that iOS reports as %s (no redirect)',
     async (path, reported) => {
@@ -238,6 +240,37 @@ describe('token safety', () => {
 
       await client.get(path);
       expect(refresh).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it.each([
+    ['/items/a%2Fb', '/items/a/b'],
+    ['/items/a/b', '/items/a%2Fb'],
+    ['/items/a%2Fb/c', '/items/a/b%2Fc'],
+    ['/items/%2F', '/items//'],
+  ])(
+    'on iOS, keeps the session after redirecting %s to %s',
+    async (path, final) => {
+      jest.replaceProperty(Platform, 'OS', 'ios');
+      await signIn('t1');
+      const refresh = jest.fn(async () => 't2');
+      setRefreshTokenHandler(refresh);
+      const sent = jest.fn();
+      const client = authenticatedClient(async config => {
+        sent(config.headers.Authorization);
+        const error = httpError(config, 401);
+        error.request = { responseURL: `${getConfig().authApiUrl}${final}` };
+        throw error;
+      });
+
+      await expect(client.get(path)).rejects.toMatchObject({
+        code: 'unauthorized',
+      });
+      expect(sent.mock.calls).toEqual([['Bearer t1']]);
+      expect(refresh).not.toHaveBeenCalled();
+      expect(expired).not.toHaveBeenCalled();
+      expect(await getTokenStore().get()).toBe('t1');
+      expect(await getItem(STORAGE_KEYS.USER_DATA)).not.toBeNull();
     }
   );
 

@@ -143,13 +143,13 @@ type RetriableConfig = InternalAxiosRequestConfig & {
 };
 
 /**
- * A URL's path as the server reads it: no query or fragment, percent-decoded
- * segment by segment, `.` and `..` resolved. iOS reports the response's URL
+ * A URL's path segments: no query or fragment, percent-decoded within each
+ * segment, `.` and `..` resolved. iOS reports the response's URL
  * serialized (`/users/José` as `/users/Jos%C3%A9`, `\` as `%5C`), so both
  * sides are compared in this form. A redirect that changes only the query
  * isn't seen; authenticated endpoints shouldn't redirect at all.
  */
-function pathOf(url: string): string {
+function pathSegmentsOf(url: string): string[] {
   const raw = url
     .split(/[?#]/)[0]!
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*/i, '');
@@ -164,7 +164,9 @@ function pathOf(url: string): string {
       }
     }
   }
-  return `/${segments.join('/')}`;
+  // Keep encoded slashes inside their segment: /a%2Fb and /a/b are
+  // different paths. Both an absent path and / identify the root.
+  return segments.length ? segments : [''];
 }
 
 /**
@@ -182,7 +184,12 @@ function followedRedirect(error: AxiosError, requested: string): boolean {
   if (!from || !to) return false;
   if (from !== to) return true;
   if (Platform.OS !== 'ios') return false;
-  return pathOf(final) !== pathOf(requested);
+  const fromPath = pathSegmentsOf(requested);
+  const toPath = pathSegmentsOf(final);
+  return (
+    fromPath.length !== toPath.length ||
+    fromPath.some((segment, index) => segment !== toPath[index])
+  );
 }
 
 /** `METHOD path` for logs, without URL credentials, query, or fragment. */
