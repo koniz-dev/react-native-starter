@@ -178,7 +178,9 @@ When a request that carried the stored token gets a 401:
 
 A retry's late 401 never ends a session after a newer refresh attempt has
 started. It fails without another retry, keeping the token and profile even
-if saving a refreshed token to the Keychain failed.
+if saving a refreshed token to the Keychain failed. This applies both to a
+retry using its own refresh result and to one adopting a token refreshed by
+another request.
 
 A 401 on the auth backend's `public` client (a wrong password), on a request
 sent without the stored token, or on a request to an untrusted origin does

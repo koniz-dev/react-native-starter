@@ -473,6 +473,110 @@ describe('token safety', () => {
     expect(seen).toEqual(['Bearer t1', 'Bearer t2']);
   });
 
+  it.each(['pending', 'persisted', 'write-failed'] as const)(
+    'keeps a newer refresh after an adopted-token retry fails (%s)',
+    async state => {
+      await signIn('t1');
+      const store = getTokenStore();
+      setTokenStore({
+        ...store,
+        set: async token => {
+          if (token === 't3' && state === 'write-failed') {
+            throw new Error('Keychain unavailable');
+          }
+          await store.set(token);
+        },
+      });
+      const refreshing = deferred<void>();
+      const finishRefresh = deferred<string>();
+      const refresh = jest
+        .fn()
+        .mockResolvedValueOnce('t2')
+        .mockImplementationOnce(() => {
+          refreshing.resolve();
+          return finishRefresh.promise;
+        });
+      setRefreshTokenHandler(refresh);
+      const initial = deferred<void>();
+      const finishInitial = deferred<void>();
+      const retried = deferred<void>();
+      const finishRetry = deferred<void>();
+      const seen: string[] = [];
+      let aCalls = 0;
+      const client = authenticatedClient(async config => {
+        const token = String(config.headers.Authorization);
+        seen.push(`${config.url}: ${token}`);
+        if (config.url === '/a') {
+          if (aCalls++ === 0) {
+            initial.resolve();
+            await finishInitial.promise;
+          } else {
+            retried.resolve();
+            await finishRetry.promise;
+          }
+          throw httpError(config, 401);
+        }
+        const desired = config.url === '/first' ? 'Bearer t2' : 'Bearer t3';
+        if (token !== desired) throw httpError(config, 401);
+        return response(config, 200);
+      });
+
+      const older = client.get('/a').catch((error: unknown) => error);
+      await initial.promise;
+      await expect(client.get('/first')).resolves.toMatchObject({
+        status: 200,
+      });
+      finishInitial.resolve();
+      await retried.promise;
+      const newer = client.get('/second');
+      await refreshing.promise;
+      if (state !== 'pending') {
+        finishRefresh.resolve('t3');
+        await expect(newer).resolves.toMatchObject({ status: 200 });
+      }
+      finishRetry.resolve();
+      await expect(older).resolves.toMatchObject({ code: 'unauthorized' });
+      expect(expired).not.toHaveBeenCalled();
+      expect(await store.get()).toBe(state === 'persisted' ? 't3' : 't2');
+      expect(await getItem(STORAGE_KEYS.USER_DATA)).not.toBeNull();
+      if (state === 'pending') {
+        finishRefresh.resolve('t3');
+        await expect(newer).resolves.toMatchObject({ status: 200 });
+      }
+      expect(refresh).toHaveBeenCalledTimes(2);
+      expect(seen).toEqual([
+        '/a: Bearer t1',
+        '/first: Bearer t1',
+        '/first: Bearer t2',
+        '/a: Bearer t2',
+        '/second: Bearer t2',
+        '/second: Bearer t3',
+      ]);
+    }
+  );
+
+  it('expires a rejected adopted-token retry when no newer refresh has started', async () => {
+    await signIn('t1');
+    const refresh = jest.fn(async () => 't2');
+    setRefreshTokenHandler(refresh);
+    const sent = jest.fn();
+    const client = authenticatedClient(async config => {
+      sent(config.headers.Authorization);
+      if (config.headers.Authorization === 'Bearer t1') {
+        await refreshAccessToken();
+      }
+      throw httpError(config, 401);
+    });
+
+    await expect(client.get('/me')).rejects.toMatchObject({
+      code: 'unauthorized',
+    });
+    expect(sent.mock.calls).toEqual([['Bearer t1'], ['Bearer t2']]);
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(expired).toHaveBeenCalledTimes(1);
+    expect(await getTokenStore().get()).toBeNull();
+  });
+
   it.each([
     [false, false],
     [true, false],

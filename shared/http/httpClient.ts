@@ -134,7 +134,7 @@ type RetriableConfig = InternalAxiosRequestConfig & {
   _retryToken?: string;
   /** The token the refresh returned for this request's retry. */
   _refreshedToken?: string;
-  /** The refresh attempt that returned the retry token. */
+  /** The latest refresh attempt when this retry was scheduled. */
   _refreshAttempt?: number;
   /** Set after one retry, so a second 401 is not retried. */
   _retried?: boolean;
@@ -251,6 +251,20 @@ export function createHttpClient(options: HttpClientOptions): AxiosInstance {
     return Promise.reject(apiError);
   };
 
+  const retry = (
+    config: RetriableConfig,
+    attempt: number,
+    refreshedToken?: string
+  ) => {
+    // Both a refresh result and a token adopted from another request need
+    // ownership metadata. Adopted tokens are re-read before sending.
+    config._retried = true;
+    config._refreshAttempt = attempt;
+    config._retryToken = refreshedToken;
+    config._refreshedToken = refreshedToken;
+    return client.request(config);
+  };
+
   client.interceptors.response.use(undefined, async (error: AxiosError) => {
     const config = error.config as RetriableConfig | undefined;
     const sentToken = config?._sentToken;
@@ -291,29 +305,26 @@ export function createHttpClient(options: HttpClientOptions): AxiosInstance {
     // A retry may use a token that could not be persisted. Its 401 can end
     // the session only until a newer refresh starts, not for every later
     // token in this session.
-    if (
-      sentToken === config._refreshedToken &&
-      config._refreshAttempt !== getRefreshAttempt()
-    ) {
+    if (config._retried && config._refreshAttempt !== getRefreshAttempt()) {
       return fail(error, config);
     }
     const currentSession =
       current === sentToken || sentToken === config._refreshedToken;
     if (!currentSession) {
       if (current && !config._retried && sameSession()) {
-        config._retried = true;
-        return client.request(config);
+        return retry(config, getRefreshAttempt());
       }
       return fail(error, config);
     }
 
     if (!config._retried) {
       let newToken: string | null;
+      let attempt: number;
       try {
         const refreshing = refreshAccessToken();
         // Capture synchronously: joining the in-flight refresh shares its
         // attempt, while a later refresh must supersede this retry.
-        config._refreshAttempt = getRefreshAttempt();
+        attempt = getRefreshAttempt();
         newToken = await refreshing;
       } catch (refreshError) {
         // Offline, timed out, or the server failed: the session may still be
@@ -321,10 +332,7 @@ export function createHttpClient(options: HttpClientOptions): AxiosInstance {
         return fail(refreshError, config);
       }
       if (newToken) {
-        config._retried = true;
-        config._retryToken = newToken;
-        config._refreshedToken = newToken;
-        return client.request(config);
+        return retry(config, attempt, newToken);
       }
     }
     // The refresh found the session ended meanwhile: nothing left to end.
