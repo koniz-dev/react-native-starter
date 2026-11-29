@@ -1,0 +1,47 @@
+appId: ${APP_ID}
+name: Profile recovers from a failed refresh with Retry
+onFlowComplete:
+  - runScript:
+      file: scripts/set-api-mode.js
+      env:
+        MODE: ok
+---
+- runFlow:
+    file: subflows/open-app.yaml
+    env:
+      CLEAR_STATE: 'true'
+- runFlow: subflows/open-login.yaml
+- runFlow: subflows/sign-in.yaml
+- extendedWaitUntil:
+    visible: Signed in as Emily Johnson
+    timeout: 10000
+- runScript:
+    file: scripts/set-api-mode.js
+    env:
+      MODE: error
+- tapOn:
+    id: profile-button
+- extendedWaitUntil:
+    visible:
+      id: profile-error
+    timeout: 30000
+- assertVisible: (Name, )?Emily Johnson
+- runScript:
+    file: scripts/set-api-mode.js
+    env:
+      MODE: ok
+- tapOn:
+    id: profile-retry
+- extendedWaitUntil:
+    visible: (Name, )?Em Johnson
+    timeout: 30000
+- assertNotVisible:
+    id: profile-error
+- assertNotVisible:
+    id: profile-retry
+- takeScreenshot: 08-profile-after-retry
+- tapOn:
+    id: profile-logout
+- extendedWaitUntil:
+    visible: Not signed in
+    timeout: 10000

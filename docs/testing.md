@@ -355,6 +355,7 @@ The demo adds flows that need it; `npm run remove-demo` deletes them with it:
 | `04-login-keyboard.yaml`      | the username's return key moves to the password; the password's submits                                                                |
 | `05-explore-error-retry.yaml` | Explore shows the API error, then Retry loads the list (local mock API)                                                                |
 | `07-profile.yaml`             | View profile opens the protected screen, which reloads the user (the mock answers with another first name); Back, then Log out from it |
+| `08-profile-retry.yaml`       | Profile keeps the cached user after a failed refresh, then Try again loads the updated user without leaving the screen                 |
 
 They sign in with the demo account, which the e2e mock serves (`run.sh`
 defaults `MAESTRO_E2E_USERNAME` and `MAESTRO_E2E_PASSWORD` to it, each on

@@ -13,6 +13,7 @@ executionOrder:
     - Login keyboard return keys
     - Explore error state and Retry
     - Profile is protected and reloads the user
+    - Profile recovers from a failed refresh with Retry
     # @demo remove-block-end
 excludeTags:
   - dark

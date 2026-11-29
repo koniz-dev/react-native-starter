@@ -2,7 +2,7 @@ import { AccessibilityInfo, Platform } from 'react-native';
 import { AxiosError } from 'axios';
 import { renderRouter, screen } from 'expo-router/testing-library';
 import * as SecureStore from 'expo-secure-store';
-import { act, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, waitFor } from '@testing-library/react-native';
 import { ProfileScreen } from '@/features/auth/screens/ProfileScreen';
 import { ApiError } from '@/shared/http/apiError';
 import {
@@ -31,6 +31,121 @@ describe('<ProfileScreen />', () => {
   afterEach(() => {
     setAuthAdapter(null);
     jest.restoreAllMocks();
+  });
+
+  it('retries without duplicate requests, keeping the cached profile until success', async () => {
+    await signInWithoutProfile();
+    const cached = {
+      id: 1,
+      email: 'cached@example.com',
+      name: 'Cached profile',
+    };
+    await setItem(STORAGE_KEYS.USER_DATA, cached);
+    let finish!: () => void;
+    const fetch = jest
+      .spyOn(authService, 'fetchProfile')
+      .mockRejectedValueOnce(new ApiError('Offline', { code: 'network' }))
+      .mockImplementationOnce(
+        () =>
+          new Promise(resolve => {
+            finish = () => resolve({ ...cached, name: 'Updated profile' });
+          })
+      );
+    const view = await renderWithProviders(<ProfileScreen />, {
+      withSession: true,
+    });
+    const retry = await view.findByTestId('profile-retry');
+    expect(view.getByText('Cached profile')).toBeTruthy();
+    expect(retry).toHaveTextContent('Try again');
+    await fireEvent.press(retry);
+    expect(view.getByTestId('profile-retry')).toBeDisabled();
+    expect(view.queryByTestId('profile-error')).toBeNull();
+    expect(view.getByText('Cached profile')).toBeTruthy();
+    await fireEvent.press(view.getByTestId('profile-retry'));
+    expect(fetch).toHaveBeenCalledTimes(2);
+
+    await act(async () => finish());
+    await waitFor(() => expect(view.queryByTestId('profile-retry')).toBeNull());
+    expect(view.getByText('Updated profile')).toBeTruthy();
+    expect(view.queryByText('Cached profile')).toBeNull();
+    expect(view.queryByTestId('profile-error')).toBeNull();
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
+
+  it('announces a repeated retry failure and enables another attempt', async () => {
+    jest.replaceProperty(Platform, 'OS', 'ios');
+    await signInWithoutProfile();
+    const announce = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+    jest
+      .spyOn(authService, 'fetchProfile')
+      .mockRejectedValue(new ApiError('Offline', { code: 'network' }));
+    const view = await renderWithProviders(<ProfileScreen />, {
+      withSession: true,
+    });
+    await view.findByTestId('profile-error');
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
+    await fireEvent.press(view.getByTestId('profile-retry'));
+    await waitFor(() => expect(announce).toHaveBeenCalledTimes(2));
+    expect(view.getByTestId('profile-error')).toHaveTextContent(
+      /No connection/
+    );
+    expect(view.getByTestId('profile-retry')).toBeEnabled();
+  });
+
+  it('disables retry during sign-out and hides it once signed out', async () => {
+    await signInWithoutProfile();
+    let finish!: () => void;
+    setAuthAdapter({
+      login: async () => ({ token: 'unused', user: {} }),
+      normalizeUser: () => ({ id: 1, name: 'User', email: 'user@example.com' }),
+      logout: () =>
+        new Promise(resolve => {
+          finish = resolve;
+        }),
+    });
+    const fetch = jest
+      .spyOn(authService, 'fetchProfile')
+      .mockRejectedValue(new ApiError('Offline', { code: 'network' }));
+    const view = await renderWithProviders(<ProfileScreen />, {
+      withSession: true,
+    });
+    await view.findByTestId('profile-retry');
+    await fireEvent.press(view.getByTestId('profile-logout'));
+    expect(view.getByTestId('profile-retry')).toBeDisabled();
+    await fireEvent.press(view.getByTestId('profile-retry'));
+    expect(fetch).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    await waitFor(() => expect(view.queryByTestId('profile-retry')).toBeNull());
+    expect(view.queryByTestId('profile-error')).toBeNull();
+  });
+
+  it('leaves Profile if a retry confirms the session has expired', async () => {
+    await seedProfileSession();
+    const original = authClients.authenticated.defaults.adapter;
+    let calls = 0;
+    authClients.authenticated.defaults.adapter = async config => {
+      const status = calls++ === 0 ? 503 : 401;
+      throw new AxiosError('Failed', 'ERR_BAD_RESPONSE', config, undefined, {
+        config,
+        status,
+        statusText: 'Failed',
+        headers: {},
+        data: {},
+      });
+    };
+    try {
+      const app = await renderRouter('./app', { initialUrl: '/profile' });
+      await screen.findByTestId('profile-retry');
+      await fireEvent.press(screen.getByTestId('profile-retry'));
+      expect(await screen.findByText('Not signed in')).toBeTruthy();
+      expect(app.getPathname()).toBe('/');
+      expect(screen.queryByTestId('profile-error')).toBeNull();
+      expect(screen.queryByTestId('profile-retry')).toBeNull();
+      expect(secureStore.has(STORAGE_KEYS.AUTH_TOKEN)).toBe(false);
+      expect(calls).toBe(2);
+    } finally {
+      authClients.authenticated.defaults.adapter = original;
+    }
   });
 
   it('shows placeholders until a profile is known', async () => {

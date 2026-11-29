@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import {
@@ -27,12 +27,26 @@ export function ProfileScreen() {
   const { session, signOut, signingOut, refreshUser } = useSession();
   const [refreshing, setRefreshing] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
+  const refreshingRef = useRef(true);
   const user = session.user;
   const errorText =
     session.status === 'signedIn' && error
       ? t('profile.refreshFailed', { message: error })
       : null;
   useAnnouncement(errorText);
+  const showRetry =
+    session.status === 'signedIn' &&
+    (error !== null || (retryCount > 0 && refreshing));
+
+  const retry = () => {
+    // Block repeated taps before React commits the disabled state.
+    if (refreshingRef.current || signingOut) return;
+    refreshingRef.current = true;
+    setRefreshing(true);
+    setError(null);
+    setRetryCount(count => count + 1);
+  };
 
   useEffect(() => {
     let active = true;
@@ -51,12 +65,15 @@ export function ProfileScreen() {
         }
       })
       .finally(() => {
-        if (active) setRefreshing(false);
+        if (active) {
+          refreshingRef.current = false;
+          setRefreshing(false);
+        }
       });
     return () => {
       active = false;
     };
-  }, [refreshUser]);
+  }, [refreshUser, retryCount]);
 
   return (
     // Under the stack's header: the header covers the top inset.
@@ -72,7 +89,7 @@ export function ProfileScreen() {
         <Text variant="bodyMedium" style={styles.intro}>
           {t('profile.intro')}
         </Text>
-        {refreshing && (
+        {refreshing && retryCount === 0 && (
           <ActivityIndicator
             style={styles.status}
             accessibilityLabel={t('profile.refreshing')}
@@ -91,6 +108,17 @@ export function ProfileScreen() {
             </Text>
           )}
         </View>
+        {showRetry && (
+          <Button
+            mode="outlined"
+            onPress={retry}
+            loading={refreshing}
+            disabled={refreshing || signingOut}
+            testID="profile-retry"
+          >
+            {t('common.tryAgain')}
+          </Button>
+        )}
         <List.Item
           title={t('profile.name')}
           description={user?.name.trim() || t('profile.unknown')}
