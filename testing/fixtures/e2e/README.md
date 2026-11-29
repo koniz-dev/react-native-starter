@@ -12,15 +12,6 @@ They contain no account data.
 - `maestro-2.11.0-all-statuses.xml` includes every status from that CLI's
   `FlowStatus` enum, including an `ERROR` with its real `<failure>` element.
 
-Regenerate from the repository root with Java 17+ and that CLI's libraries:
-
-```bash
-MAESTRO_LIB=/path/to/maestro/lib
-java -cp "$MAESTRO_LIB/*" testing/fixtures/e2e/GenerateMaestroReports.java
-```
-
-The generator uses reflection only to construct Kotlin models whose nullable
-Duration fields give them private primary constructors. Serialization is
-performed by Maestro itself; Jest reads the checked-in XML and needs no
-Java or Maestro installation. The CLI's status view counts `SUCCESS` and
-`WARNING` as completed passes, and its suite model treats `ERROR` as failure.
+Jest reads these checked-in XML files and needs no Java or Maestro
+installation. The CLI's status view counts `SUCCESS` and `WARNING` as
+completed passes, and its suite model treats `ERROR` as failure.
