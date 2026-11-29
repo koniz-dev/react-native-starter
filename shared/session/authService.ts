@@ -139,6 +139,7 @@ export const authRefreshClients: Readonly<AuthClients> = {
 };
 
 let adapter: AuthAdapter = notConfiguredAuthAdapter;
+let profileLoad = 0;
 
 /**
  * Registers the adapter for your auth backend. If it can refresh tokens, it
@@ -221,23 +222,27 @@ export const authService = {
   /**
    * Reloads the user from the backend when the adapter supports it (and
    * stores it); otherwise returns the stored profile. Resolves to null,
-   * storing nothing, if the user signed out (or in again) while it loaded.
+   * if a newer load started or the session changed while it loaded.
    * Rejects with an ApiError; a 401 also clears the session.
    */
   fetchProfile: async (): Promise<AuthUser | null> => {
     const generation = getSessionGeneration();
+    const load = ++profileLoad;
+    const isCurrent = () =>
+      load === profileLoad && generation === getSessionGeneration();
     if (!adapter.fetchUser) {
       const user = await authService.getCurrentUser();
-      return generation === getSessionGeneration() ? user : null;
+      return isCurrent() ? user : null;
     }
     const user = adapter.normalizeUser(await adapter.fetchUser(clients));
-    if (generation !== getSessionGeneration()) return null;
+    if (!isCurrent()) return null;
     await runSessionStorageTask(async () => {
-      if (generation === getSessionGeneration()) {
+      // Another load can start while this write waits behind session work.
+      if (isCurrent()) {
         await setItem(STORAGE_KEYS.USER_DATA, user);
       }
     });
-    return generation === getSessionGeneration() ? user : null;
+    return isCurrent() ? user : null;
   },
 };
 

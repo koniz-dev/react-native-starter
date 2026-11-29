@@ -211,6 +211,71 @@ describe('SessionProvider cold-start restore', () => {
 });
 
 describe('SessionProvider refreshUser', () => {
+  it.each([false, true])(
+    'keeps only the latest profile load in the same session (older finishes first: %s)',
+    async olderFinishesFirst => {
+      const initial = { id: 'a', email: 'a@example.com', name: 'a' };
+      const older = { ...initial, name: 'Older profile' };
+      const newer = { ...initial, name: 'Newer profile' };
+      const first = deferred<typeof initial>();
+      const second = deferred<typeof initial>();
+      setAuthAdapter({
+        ...slowLogoutAdapter().adapter,
+        fetchUser: jest
+          .fn()
+          .mockReturnValueOnce(first.promise)
+          .mockReturnValueOnce(second.promise),
+      });
+      const { result } = await renderSession();
+      await act(() => result.current.signIn({ username: 'a', password: 'p' }));
+      let firstLoad!: Promise<void>;
+      let secondLoad!: Promise<void>;
+      await act(() => {
+        firstLoad = result.current.refreshUser();
+        secondLoad = result.current.refreshUser();
+      });
+      const finishFirst = () =>
+        act(async () => {
+          first.resolve(older);
+          await firstLoad;
+        });
+      if (olderFinishesFirst) {
+        await finishFirst();
+        expect(result.current.session.user).toEqual(initial);
+        expect(await authService.getCurrentUser()).toEqual(initial);
+      }
+      await act(async () => {
+        second.resolve(newer);
+        await secondLoad;
+      });
+      if (!olderFinishesFirst) await finishFirst();
+      expect(result.current.session.user).toEqual(newer);
+      expect(await authService.getCurrentUser()).toEqual(newer);
+    }
+  );
+
+  it('does not apply an older refresh when its service result arrives late', async () => {
+    setAuthAdapter(slowLogoutAdapter().adapter);
+    const { result } = await renderSession();
+    await act(() => result.current.signIn({ username: 'a', password: 'p' }));
+    const older = deferred<{ id: string; email: string; name: string }>();
+    const newer = { id: 'a', email: 'a@example.com', name: 'Newer profile' };
+    jest
+      .spyOn(authService, 'fetchProfile')
+      .mockReturnValueOnce(older.promise)
+      .mockResolvedValueOnce(newer);
+    let pending!: Promise<void>;
+    await act(() => {
+      pending = result.current.refreshUser();
+    });
+    await act(() => result.current.refreshUser());
+    await act(async () => {
+      older.resolve({ ...newer, name: 'Older profile' });
+      await pending;
+    });
+    expect(result.current.session.user).toEqual(newer);
+  });
+
   it.each(['a', 'b'])(
     'does not apply an old refresh after signing in as %s',
     async nextUser => {

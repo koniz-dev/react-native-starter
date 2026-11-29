@@ -52,6 +52,7 @@ export interface SessionContextValue {
   /**
    * Reloads the user from the auth backend. Rejects with the API error; a 401
    * also signs out (the HTTP client emits session-expired).
+   * Only the latest load can update the session's user.
    */
   refreshUser(): Promise<void>;
 }
@@ -166,12 +167,16 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return signOutRef.current;
   }, [update]);
 
+  const profileLoadRef = useRef(0);
   const refreshUser = useCallback(async () => {
+    const load = ++profileLoadRef.current;
     const generation = getSessionGeneration();
     const user = await authService.fetchProfile();
     if (user && isMountedRef.current) {
       setSession(current =>
-        current.status === 'signedIn' && generation === getSessionGeneration()
+        current.status === 'signedIn' &&
+        generation === getSessionGeneration() &&
+        load === profileLoadRef.current
           ? { status: 'signedIn', user }
           : current
       );

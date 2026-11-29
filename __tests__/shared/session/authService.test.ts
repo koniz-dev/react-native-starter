@@ -248,6 +248,22 @@ describe('authService with an adapter', () => {
     expect(storage.setItem).not.toHaveBeenCalled();
   });
 
+  it('discards an older cached profile read when another load starts', async () => {
+    setAuthAdapter(fakeAdapter());
+    let finishRead!: (value: typeof user) => void;
+    const reading = new Promise<typeof user>(resolve => (finishRead = resolve));
+    const newer = { ...user, name: 'Updated Ada' };
+    jest
+      .spyOn(storage, 'getItem')
+      .mockReturnValueOnce(reading)
+      .mockResolvedValueOnce(newer);
+    const first = authService.fetchProfile();
+    await expect(authService.fetchProfile()).resolves.toEqual(newer);
+    finishRead(user);
+    await expect(first).resolves.toBeNull();
+    expect(storage.setItem).not.toHaveBeenCalled();
+  });
+
   it.each([false, true])(
     'discards a cached profile read across sign-out (sign in again: %s)',
     async signInAgain => {

@@ -205,6 +205,10 @@ the request is canceled (`code: 'canceled'`) before it reaches the network.
 Session writes are serialized, so an in-flight refresh write finishes before
 logout clears it or a new sign-in stores its own token and profile.
 
+Within the same session, starting another profile load supersedes the earlier
+one: an older result cannot replace the newer profile in storage or the UI,
+even if it was waiting in the storage queue. A superseded load returns null.
+
 Both `AuthAdapter.refresh` and a custom `setRefreshTokenHandler` callback
 return the new access token without storing it. The session core owns that
 write: it checks the session generation and uses the same storage queue as

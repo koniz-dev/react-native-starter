@@ -7,6 +7,7 @@ import {
   getSessionToken,
   onSessionExpired,
   refreshAccessToken,
+  runSessionStorageTask,
   setRefreshTokenHandler,
 } from '@/shared/session/session';
 import { getTokenStore, setTokenStore } from '@/shared/session/tokenStore';
@@ -218,6 +219,44 @@ it('does not let a pending profile write or queued refresh overwrite the next se
     'auth_token',
     'token-A2'
   );
+});
+
+it('skips a queued profile write superseded by a newer load', async () => {
+  await login('A');
+  const release = deferred<void>();
+  const entered = deferred<void>();
+  const blocked = runSessionStorageTask(async () => {
+    entered.resolve();
+    await release.promise;
+  });
+  await entered.promise;
+  const newer = deferred<{ id: string; email: string; name: string }>();
+  setAuthAdapter({
+    login: async () => ({ token: 'unused', user: {} }),
+    normalizeUser: raw => raw as { id: string; email: string; name: string },
+    fetchUser: jest
+      .fn()
+      .mockResolvedValueOnce({
+        id: 'A',
+        email: 'A@x.com',
+        name: 'Old response',
+      })
+      .mockReturnValueOnce(newer.promise),
+  });
+  const first = authService.fetchProfile();
+  // Let the first response join the blocked storage queue.
+  await Promise.resolve();
+  await Promise.resolve();
+  const second = authService.fetchProfile();
+  release.resolve();
+  await blocked;
+  await expect(first).resolves.toBeNull();
+  expect(await authService.getCurrentUser()).toMatchObject({ name: 'A' });
+  newer.resolve({ id: 'A', email: 'A@x.com', name: 'New response' });
+  await expect(second).resolves.toMatchObject({ name: 'New response' });
+  expect(await authService.getCurrentUser()).toMatchObject({
+    name: 'New response',
+  });
 });
 
 it('blocks restoration after a fresh module load and retries deleting the token', async () => {
