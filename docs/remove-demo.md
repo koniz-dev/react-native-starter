@@ -87,6 +87,7 @@ that command would discard them too.
 | `04-login-keyboard.yaml`      | deleted: signs in with the demo account    |
 | `05-explore-error-retry.yaml` | deleted: the Explore tab                   |
 | `07-profile.yaml`             | deleted: signs in with the demo account    |
+| `08-profile-retry.yaml`       | deleted: signs in with the demo account    |
 
 The e2e mock's demo routes (`GET /todos`, `POST /auth/login`,
 `GET /auth/me`) go too; the runner keeps the mock and points both URLs at
