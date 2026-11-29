@@ -24,11 +24,59 @@ const { readReport, buildSummary } =
 
 const report =
   '<testsuites><testsuite><testcase name="ok" time="1.25"/><testcase time="2"><failure message="PRIVATE"/></testcase><testcase><error/></testcase><testcase><skipped/></testcase></testsuite></testsuites>';
+const fixture = (name: string) =>
+  fs.readFileSync(
+    path.resolve(__dirname, '../../testing/fixtures/e2e', name),
+    'utf8'
+  );
 let directory: string;
 beforeEach(() => {
   directory = fs.mkdtempSync(path.join(os.tmpdir(), 'e2e-summary-'));
 });
 afterEach(() => fs.rmSync(directory, { recursive: true, force: true }));
+
+it('does not count unfinished flows as passed in a report from Maestro 2.11.0', () => {
+  const xml = fixture('maestro-2.11.0-incomplete.xml');
+  expect(readReport(xml)).toEqual({
+    passed: 1,
+    failed: 0,
+    skipped: 3,
+    seconds: 0,
+  });
+  fs.writeFileSync(path.join(directory, 'report.xml'), xml);
+  expect(buildSummary(directory, 'ios', 'cancelled')).toContain(
+    '| First run | 1 | 0 | 3 | 0.0s |'
+  );
+});
+
+it('classifies every status emitted by the pinned Maestro reporter', () => {
+  expect(readReport(fixture('maestro-2.11.0-all-statuses.xml'))).toEqual({
+    passed: 2,
+    failed: 1,
+    skipped: 6,
+    seconds: 0,
+  });
+});
+
+it('counts an ERROR status as failed even without a failure payload', () => {
+  expect(
+    readReport('<testsuite><testcase status="ERROR"/></testsuite>')
+  ).toEqual({
+    passed: 0,
+    failed: 1,
+    skipped: 0,
+    seconds: 0,
+  });
+});
+
+it('refuses unknown statuses instead of guessing that they passed', () => {
+  const xml = '<testsuite><testcase status="FUTURE_STATE"/></testsuite>';
+  expect(() => readReport(xml)).toThrow('Unrecognized');
+  fs.writeFileSync(path.join(directory, 'report.xml'), xml);
+  expect(buildSummary(directory, 'android', 'failure')).toContain(
+    'unreadable report'
+  );
+});
 
 it('counts nested suites, errors, skipped cases and testcase durations', () => {
   expect(readReport(report)).toEqual({

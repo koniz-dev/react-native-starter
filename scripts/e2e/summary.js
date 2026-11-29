@@ -8,6 +8,14 @@ const REPORTS = [
   ['report-retry.xml', 'Retry'],
   ['report-dark-retry.xml', 'Dark mode retry'],
 ];
+const INCOMPLETE_STATUSES = new Set([
+  'PENDING',
+  'PREPARING',
+  'INSTALLING',
+  'RUNNING',
+  'CANCELED',
+  'STOPPED',
+]);
 
 function readReport(xml) {
   // Still summarize a setup failure if npm ci never installed dependencies.
@@ -26,10 +34,26 @@ function readReport(xml) {
     for (const [key, value] of Object.entries(node)) {
       if (key === 'testcase') {
         for (const test of Array.isArray(value) ? value : [value]) {
-          if (Object.hasOwn(test, 'failure') || Object.hasOwn(test, 'error'))
+          if (
+            Object.hasOwn(test, 'failure') ||
+            Object.hasOwn(test, 'error') ||
+            test.status === 'ERROR'
+          )
             counts.failed += 1;
-          else if (Object.hasOwn(test, 'skipped')) counts.skipped += 1;
-          else counts.passed += 1;
+          else if (
+            Object.hasOwn(test, 'skipped') ||
+            INCOMPLETE_STATUSES.has(test.status)
+          )
+            counts.skipped += 1;
+          // Standard JUnit has no status attribute. Maestro considers both
+          // SUCCESS and WARNING completed passes; other states aren't passes.
+          else if (
+            test.status === undefined ||
+            test.status === 'SUCCESS' ||
+            test.status === 'WARNING'
+          )
+            counts.passed += 1;
+          else throw new Error('Unrecognized JUnit testcase status');
           const seconds = Number(test.time ?? 0);
           if (Number.isFinite(seconds) && seconds > 0)
             counts.seconds += seconds;
@@ -83,6 +107,11 @@ function buildSummary(directory, platform, status, artifactUrl, runUrl) {
     '',
     'Durations sum testcase times; setup and build time are excluded. Earlier attempts remain visible.'
   );
+  if (platform !== 'web')
+    lines.push(
+      '',
+      'Skipped includes Maestro flows that did not complete. SUCCESS and WARNING count as passed.'
+    );
   for (const [label, url] of [
     ['Results artifact', artifactUrl],
     ['Workflow run', runUrl],

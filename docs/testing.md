@@ -377,6 +377,12 @@ retry does not hide a failed first attempt. Missing or malformed reports
 are shown explicitly. Failure payloads and test inputs are not printed in
 the summary. Artifacts still contain test data; use test accounts only.
 
+For Maestro reports, `SUCCESS` and `WARNING` count as passed, `ERROR` as
+failed, and `PENDING`, `PREPARING`, `INSTALLING`, `RUNNING`, `CANCELED` and
+`STOPPED` as skipped (not completed). An unknown status makes the report
+unreadable instead of being counted as a pass. Standard JUnit reports
+without a status attribute keep using their failure/error/skipped elements.
+
 ## End-to-end flows (Maestro)
 
 [Maestro](https://maestro.dev) flows in `.maestro/` drive the app in Expo Go

@@ -1,0 +1,16 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="probe" device="probe" tests="9" failures="1">
+    <testcase id="PENDING" name="PENDING" classname="PENDING" file="PENDING.yaml" status="PENDING"/>
+    <testcase id="PREPARING" name="PREPARING" classname="PREPARING" file="PREPARING.yaml" status="PREPARING"/>
+    <testcase id="INSTALLING" name="INSTALLING" classname="INSTALLING" file="INSTALLING.yaml" status="INSTALLING"/>
+    <testcase id="RUNNING" name="RUNNING" classname="RUNNING" file="RUNNING.yaml" status="RUNNING"/>
+    <testcase id="SUCCESS" name="SUCCESS" classname="SUCCESS" file="SUCCESS.yaml" status="SUCCESS"/>
+    <testcase id="ERROR" name="ERROR" classname="ERROR" file="ERROR.yaml" status="ERROR">
+      <failure>fixture failure</failure>
+    </testcase>
+    <testcase id="CANCELED" name="CANCELED" classname="CANCELED" file="CANCELED.yaml" status="CANCELED"/>
+    <testcase id="STOPPED" name="STOPPED" classname="STOPPED" file="STOPPED.yaml" status="STOPPED"/>
+    <testcase id="WARNING" name="WARNING" classname="WARNING" file="WARNING.yaml" status="WARNING"/>
+  </testsuite>
+</testsuites>

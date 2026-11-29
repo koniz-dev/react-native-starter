@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<testsuites>
+  <testsuite name="probe" device="probe" tests="4" failures="0">
+    <testcase id="SUCCESS" name="SUCCESS" classname="SUCCESS" file="SUCCESS.yaml" status="SUCCESS"/>
+    <testcase id="PENDING" name="PENDING" classname="PENDING" file="PENDING.yaml" status="PENDING"/>
+    <testcase id="CANCELED" name="CANCELED" classname="CANCELED" file="CANCELED.yaml" status="CANCELED"/>
+    <testcase id="STOPPED" name="STOPPED" classname="STOPPED" file="STOPPED.yaml" status="STOPPED"/>
+  </testsuite>
+</testsuites>
