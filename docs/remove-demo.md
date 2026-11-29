@@ -77,6 +77,9 @@ that command would discard them too.
 
 ### Maestro flows
 
+The Web smoke suite also keeps its signed-out navigation test and removes
+its signed-in tests with the demo (see [Testing](testing.md#web-smoke-tests-chromium)).
+
 | Flow                          | After removal                              |
 | ----------------------------- | ------------------------------------------ |
 | `01-cold-start.yaml`          | kept: a fresh start opens Home, signed out |

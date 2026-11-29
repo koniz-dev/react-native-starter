@@ -195,6 +195,8 @@ COMMON=(-e "APP_ID=$APP_ID" -e "APP_URL=$APP_URL" -e "MOCK_API_URL=$MOCK_API_URL
 # (maestro, report.xml, maestro-dark; with a -retry suffix the second time).
 run_flows() {
   local suffix="$1" result=0
+  # Keep attempt information even if the driver fails before writing JUnit.
+  touch "$OUT/attempt$suffix.started"
   # A flow that failed in the middle may have left the mock failing requests.
   curl -s -X POST "$MOCK_API_URL/__mode/ok" >/dev/null
   set_dark_mode no
@@ -203,6 +205,7 @@ run_flows() {
     "$ROOT/.maestro" | tee "$OUT/maestro$suffix.log" || result=$?
   set_dark_mode yes
   "$MAESTRO" test "${COMMON[@]}" --test-output-dir "$OUT/maestro-dark$suffix" \
+    --format junit --output "$OUT/report-dark$suffix.xml" \
     "$ROOT/.maestro/dark-mode.yaml" | tee "$OUT/maestro-dark$suffix.log" || result=$?
   return "$result"
 }

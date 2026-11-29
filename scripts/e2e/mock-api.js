@@ -82,6 +82,17 @@ function parseJson(text) {
 
 http
   .createServer((req, res) => {
+    // Browser smoke tests use a separate localhost origin; native ignores CORS.
+    res.setHeader('Access-Control-Allow-Origin', '*');
+    res.setHeader(
+      'Access-Control-Allow-Headers',
+      'Content-Type, Authorization'
+    );
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    if (req.method === 'OPTIONS') {
+      res.writeHead(204).end();
+      return;
+    }
     let text = '';
     req.on('data', chunk => (text += chunk));
     req.on('end', () => {

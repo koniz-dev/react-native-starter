@@ -57,6 +57,7 @@ const MARKED_FILES = [
   '.github/workflows/ci.yml',
   'docs/README.md',
   'docs/getting-started.md',
+  'docs/testing.md',
   'scripts/README.md',
 ];
 /** Template onboarding pages, deleted once the project is initialized. */

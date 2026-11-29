@@ -32,7 +32,8 @@
     "type-check": "tsc --noEmit && tsc --noEmit -p tsconfig.tools.json",
     "test": "jest --watchAll",
     "test:ci": "jest --coverage",
-    "test:coverage": "jest --coverage --coverageReporters=html --coverageReporters=text"
+    "test:coverage": "jest --coverage --coverageReporters=html --coverageReporters=text",
+    "test:e2e:web": "playwright test --config scripts/e2e/web/playwright.config.js"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -61,6 +62,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^9.39.1",
+    "@playwright/test": "1.65.1",
     "@react-native/jest-preset": "0.88.1",
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "30.0.0",
@@ -75,6 +77,7 @@
     "eslint-plugin-react-hooks": "^7.0.1",
     "eslint-plugin-react-native": "^5.0.0",
     "expo-doctor": "1.20.4",
+    "fast-xml-parser": "5.12.1",
     "globals": "^16.5.0",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.15",
@@ -126,6 +129,10 @@
     },
     "transformIgnorePatterns": [
       "node_modules/(?!((jest-)?react-native|@react-native(-community)?)|expo(nent)?|@expo(nent)?/.*|@expo-google-fonts/.*|react-navigation|@react-navigation/.*|@sentry/react-native|native-base|react-native-svg|standard-navigation)"
+    ],
+    "testPathIgnorePatterns": [
+      "/node_modules/",
+      "/scripts/e2e/web/"
     ]
   },
   "engines": {

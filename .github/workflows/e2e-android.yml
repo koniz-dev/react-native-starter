@@ -101,6 +101,7 @@ jobs:
             npm run test:e2e:android
 
       - name: Upload Maestro results
+        id: artifact
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -108,3 +109,10 @@ jobs:
           name: e2e-android-${{ inputs.app }}-results
           path: e2e-results/android
           if-no-files-found: ignore
+
+      - name: Summarize E2E results
+        if: always()
+        env:
+          E2E_ARTIFACT_URL: ${{ steps.artifact.outputs.artifact-url }}
+          E2E_JOB_STATUS: ${{ job.status }}
+        run: node scripts/e2e/summary.js android e2e-results/android "$E2E_JOB_STATUS"

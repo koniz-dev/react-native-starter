@@ -55,6 +55,12 @@ reviewing them in your project.
 use, and Metro, runs the flows, and stops both. See
 [End-to-end flows](../docs/testing.md#end-to-end-flows-maestro).
 
+`web/playwright.config.js` runs Chromium against the web export
+(`npm run test:e2e:web`); `web/server.js` serves it with SPA route fallback.
+See [Web smoke tests](../docs/testing.md#web-smoke-tests-chromium).
+`summary.js` reads Web and Maestro JUnit reports and writes the CI job
+summary; it keeps failed first attempts visible after a passing retry.
+
 <!-- @init remove-block-start -->
 
 ## No reset-project command

@@ -333,6 +333,50 @@ The threshold still holds after `npm run remove-demo`.
 - When a fix guards against a regression, check that the test fails without
   the fix.
 
+## Web smoke tests (Chromium)
+
+```bash
+npx playwright install chromium  # once per Playwright upgrade
+npm run test:e2e:web
+```
+
+This exports the app, starts a local static server and the existing local
+mock API, and tests the export in a fresh Chromium context for each test.
+It checks a signed-out direct link to Profile and Back from Login.
+
+<!-- @demo remove-block-start -->
+
+With the demo present it also checks sign-in, Profile's cached user during
+a failed refresh, Try again, logout, and reload signing out and clearing the
+cached profile (the web token is memory-only). Removing the demo removes
+these signed-in tests; add your own against your AuthAdapter and test API.
+
+<!-- @demo remove-block-end -->
+
+CI runs this smoke suite.
+
+<!-- @init remove-block-start -->
+
+The template also runs it after init with the demo and recipes removed.
+
+<!-- @init remove-block-end -->
+
+Reports, failure
+screenshots and traces are in `e2e-results/web/`; the CI job uploads them.
+The servers refuse occupied ports and stop when the tests finish. Set
+`WEB_E2E_PORT` (default 4173) and `WEB_E2E_MOCK_PORT` (default 9998) to use
+other ports. These are test-tool settings, not app environment variables.
+
+## E2E summaries on CI
+
+Web and native E2E jobs write a summary even after a failed build or test:
+job status, passed/failed/skipped cases, testcase duration, whether a retry
+was used, and links to the artifact and workflow run. Native reports keep
+the first attempt, dark mode, and any retry as separate rows, so a passing
+retry does not hide a failed first attempt. Missing or malformed reports
+are shown explicitly. Failure payloads and test inputs are not printed in
+the summary. Artifacts still contain test data; use test accounts only.
+
 ## End-to-end flows (Maestro)
 
 [Maestro](https://maestro.dev) flows in `.maestro/` drive the app in Expo Go
