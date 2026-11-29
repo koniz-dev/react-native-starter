@@ -54,6 +54,7 @@ const SELF_FILES = [
 ];
 /** Text files that can hold `@init remove-block` markers. */
 const MARKED_FILES = [
+  '.github/workflows/ci.yml',
   'docs/README.md',
   'docs/getting-started.md',
   'scripts/README.md',

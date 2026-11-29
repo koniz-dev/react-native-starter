@@ -470,6 +470,15 @@ describe('init-project on a copy of the template', () => {
     expect(read(dir, '.github/workflows/ci.yml')).not.toContain(
       'npm ci --prefix docs/recipes'
     );
+    // Generated apps keep their own Verify job, without re-running a deleted
+    // template initializer on every push.
+    const ci = read(dir, '.github/workflows/ci.yml');
+    expect(read(ROOT, '.github/workflows/ci.yml')).toContain(
+      'name: Verify initialized project'
+    );
+    expect(ci).toContain('name: Verify');
+    expect(ci).not.toContain('verify-initialized:');
+    expect(ci).not.toContain('npm run init-project');
     // The project owns the inherited advisory review.
     for (const entry of JSON.parse(read(dir, 'scripts/audit-allowlist.json'))
       .advisories) {

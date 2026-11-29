@@ -77,3 +77,55 @@ jobs:
           done
           # @recipes remove-block-end
           npm run docs:check
+
+  # @init remove-block-start
+  verify-initialized:
+    name: Verify initialized project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    # Placeholder origins validate the generated build; no step calls them.
+    env:
+      EXPO_PUBLIC_API_URL: https://api.example.com
+      EXPO_PUBLIC_AUTH_API_URL: https://auth.example.com
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Initialize without demo or recipes
+        run: npm run init-project -- --name "CI App" --slug ci-app --scheme ciapp --bundle-id com.starter.ciapp --owner "Starter CI" --remove-demo --remove-recipes
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Check formatting
+        run: npm run format:check
+
+      - name: Type-check
+        run: npm run type-check
+
+      - name: Run Jest tests
+        run: npm run test:ci
+
+      - name: Expo Doctor (against the installed Expo SDK)
+        run: npm run doctor
+
+      - name: Export web build
+        run: npm run export:web -- --output-dir dist
+
+      - name: Bundle for iOS and Android
+        run: APP_VARIANT=production EXPO_PUBLIC_APP_ENV=production npx expo export --platform ios --platform android --output-dir dist/native
+
+      - name: Check docs (snippets compile, paths and scripts exist)
+        run: npm run docs:check
+  # @init remove-block-end

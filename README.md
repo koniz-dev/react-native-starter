@@ -128,6 +128,14 @@ Every push to `main` and every pull request runs, in CI:
   every path and script they name exists;
 - Expo Doctor, a production web export, and the iOS and Android bundles.
 
+<!-- @init remove-block-start -->
+
+A parallel **Verify initialized project** job runs the same gates after
+initializing a new app without the demo or recipes. `init-project` removes
+this template-only job from the generated app's workflow.
+
+<!-- @init remove-block-end -->
+
 The Audit workflow checks dependencies for high and critical advisories on
 the same events and weekly, and CodeQL scans the code. Manual workflows run the
 Maestro flows on an Android emulator and an iOS simulator. Run the same gates
