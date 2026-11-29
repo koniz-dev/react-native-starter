@@ -5,12 +5,16 @@ test('signed-out deep link is protected and Login can return Home', async ({
   page,
 }) => {
   await page.goto('/profile');
-  await expect(page.getByTestId('session-status')).toHaveText('Not signed in');
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Not signed in',
+  ]);
   await expect(page).toHaveURL(/\/$/);
   await page.getByTestId('sign-in-button').click();
   await expect(page.getByTestId('login-username')).toBeVisible();
   await page.getByTestId('auth-back').click();
-  await expect(page.getByTestId('session-status')).toHaveText('Not signed in');
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Not signed in',
+  ]);
 });
 
 // @demo remove-block-start
@@ -19,9 +23,13 @@ async function signIn(page) {
   await page.getByTestId('login-username').fill('emilys');
   await page.getByTestId('login-password').fill('emilyspass');
   await page.getByTestId('login-submit').click();
-  await expect(page.getByTestId('session-status')).toHaveText(
-    'Signed in as Emily Johnson'
-  );
+  // Route guards briefly mount a replacement Home before dismissing it.
+  // Assert the final URL and exactly one matching status, without selecting
+  // an arbitrary duplicate or failing during that transition.
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Signed in as Emily Johnson',
+  ]);
 }
 
 test('Profile retry recovers without losing the cached user; logout protects the route', async ({
@@ -48,9 +56,13 @@ test('Profile retry recovers without losing the cached user; logout protects the
   await expect(page.getByTestId('profile-error')).toBeHidden();
   await expect(page.getByTestId('profile-retry')).toBeHidden();
   await page.getByTestId('profile-logout').click();
-  await expect(page.getByTestId('session-status')).toHaveText('Not signed in');
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Not signed in',
+  ]);
   await page.goto('/profile');
-  await expect(page.getByTestId('session-status')).toHaveText('Not signed in');
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Not signed in',
+  ]);
 });
 
 test('a reload drops the memory token and clears the cached profile', async ({
@@ -58,11 +70,15 @@ test('a reload drops the memory token and clears the cached profile', async ({
 }) => {
   await signIn(page);
   await page.reload();
-  await expect(page.getByTestId('session-status')).toHaveText('Not signed in');
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Not signed in',
+  ]);
   await expect
     .poll(() => page.evaluate(() => localStorage.getItem('user_data')))
     .toBeNull();
   await page.goto('/profile');
-  await expect(page.getByTestId('session-status')).toHaveText('Not signed in');
+  await expect(page.getByTestId('session-status')).toHaveText([
+    'Not signed in',
+  ]);
 });
 // @demo remove-block-end
